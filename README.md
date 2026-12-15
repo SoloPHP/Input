@@ -4,7 +4,9 @@
 [![PHP Version](https://img.shields.io/badge/PHP-8.3%2B-8892BF.svg)](https://php.net/)
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
-Typed, validated input DTOs for PHP 8.3+. Mark a class `#[Input]` and declare its fields in the constructor: the factory reads them from the request, validates and casts the whole input, then calls the constructor. You get a complete, typed object, and as a `readonly` class it cannot change.
+Typed, validated input DTOs for PHP 8.3+. Mark a class `#[Input]` and declare its fields in the constructor. The factory validates the request and automatically casts values based on the declared property types. It calls the constructor only when the entire input is valid.
+
+Use `#[Cast]` to select a built-in conversion, `#[Caster]` to supply a custom caster, or `#[DateFormat]` to specify a date format.
 
 ## Installation
 
@@ -52,7 +54,7 @@ $input->name;  // string, from the body
 $input->stock; // int, 0 when the client left it out or sent no value
 ```
 
-Invalid input throws one `ValidationException` with every error, keyed by the field the client sent.
+If validation fails, the factory throws one `ValidationException` with all errors keyed by input path. For example, if the request omits `price`, the error key is still `price`.
 
 ## Documentation
 
@@ -61,7 +63,7 @@ Invalid input throws one `ValidationException` with every error, keyed by the fi
 - [Installation](https://solophp.github.io/Input/guide/installation)
 - [Quick Start](https://solophp.github.io/Input/guide/quick-start)
 - [Configuration](https://solophp.github.io/Input/guide/configuration)
-- [Upgrading from 1.0](https://solophp.github.io/Input/guide/upgrading)
+- [Upgrade guide](https://solophp.github.io/Input/guide/upgrading)
 - [Attributes](https://solophp.github.io/Input/features/field-attribute)
 - [Type Casting](https://solophp.github.io/Input/features/type-casting)
 - [Processing Stages](https://solophp.github.io/Input/features/processors)

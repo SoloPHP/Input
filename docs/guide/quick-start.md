@@ -32,7 +32,7 @@ final readonly class CreateProductInput
 
 ## Build It from the Request
 
-`InputFactory` reads the PSR-7 request, validates and casts every field, then calls the constructor:
+`InputFactory` reads the PSR-7 request and validates the input before calling the constructor. In this example, `#[Validate('integer|min_value:0')]` checks the value of `stock`. Its declared `int` type tells the factory to convert `"12"` to `12`. You can [customize casting](/features/type-casting) with `#[Cast]`, `#[Caster]` or `#[DateFormat]`.
 
 ```php
 use App\Inputs\CreateProductInput;
@@ -61,6 +61,8 @@ final class ProductController
     }
 }
 ```
+
+`ValidationException::getErrors()` returns all validation errors keyed by [input path](/features/validation#error-keys-follow-the-input). If the request omits `price`, `$e->getErrors()['price']` contains a `required` error.
 
 ## Reading the Input
 

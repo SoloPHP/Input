@@ -49,8 +49,8 @@ try {
 } catch (ValidationException $e) {
     $errors = $e->getErrors();
     // [
-    //     'email' => [['rule' => 'required'], ['rule' => 'email']],
-    //     'age' => [['rule' => 'min', 'params' => ['18']]],
+    //     'email' => [['rule' => 'email']],
+    //     'age' => [['rule' => 'min_value', 'params' => ['18']]],
     // ]
 
     return $this->json(['errors' => $errors], 422);
@@ -99,7 +99,7 @@ Each factory below corresponds to one diagnosable misconfiguration. The message 
 #### notAnInput
 
 ```php
-// ❌ Built, nested or listed in #[Items] without the marker
+// ❌ Built without the marker — by from*(), schema() or an Inputs reader
 final readonly class CreateUserInput
 {
     public function __construct(public string $name) {}
@@ -136,6 +136,26 @@ final readonly class PageInput
 ```
 
 A private or protected promoted property, and a variadic parameter, fail the same way.
+
+#### attributeOnParameter
+
+For a constructor parameter without property promotion, put Solo Input attributes on its matching public property. The factory rejects a misplaced attribute so a source or validation rule cannot silently disappear.
+
+```php
+#[Input]
+final class TenantInput
+{
+    #[FromContext('tenantId')]
+    public int $tenantId;
+
+    public function __construct(int $tenantId)
+    {
+        $this->tenantId = $tenantId;
+    }
+}
+```
+
+You can also promote the field with `public function __construct(#[FromContext('tenantId')] public int $tenantId)`.
 
 #### notAField
 

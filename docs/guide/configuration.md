@@ -167,7 +167,7 @@ For values that don't fit one of the four bags (Body, Query, Route, Context) —
 ### Example: route param as a DTO property
 
 ```php
-use Solo\Input\Attributes\{Validate};
+use Solo\Input\Attributes\{Input, Validate};
 use Solo\Input\Attributes\Source\FromRoute;
 
 #[Input]
@@ -196,6 +196,7 @@ $dto->name; // from body
 ### Example: context value as a DTO property
 
 ```php
+use Solo\Input\Attributes\{Input, Validate};
 use Solo\Input\Attributes\Source\FromContext;
 
 #[Input]

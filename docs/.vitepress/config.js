@@ -1,4 +1,5 @@
 import { defineConfig } from 'vitepress'
+import { version } from '../package.json'
 
 export default defineConfig({
   title: 'Solo Input',
@@ -20,7 +21,7 @@ export default defineConfig({
       { text: 'Guide', link: '/guide/installation' },
       { text: 'Features', link: '/features/field-attribute' },
       { text: 'API', link: '/api/input-factory' },
-      { text: 'v1.1.0', link: 'https://github.com/SoloPHP/Input/releases' },
+      { text: `v${version}`, link: 'https://github.com/SoloPHP/Input/releases' },
       {
         text: 'Links',
         items: [

@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.2.0 — 2026-12-15
+
+### Upgrading from 1.1
+
+- The factory now throws `ConfigurationException` for Solo Input attributes on non-promoted constructor parameters. Move each attribute to the corresponding public property or promote the parameter.
+- `schema()` now exports non-enum objects in defaults as `null`, including inside arrays. Use `hasDefault` to check whether a parameter declares a default.
+
+See the [upgrade guide](https://solophp.github.io/Input/guide/upgrading#from-1-1-to-1-2) for examples.
+
+### Fixes
+
+- Explicit resets evaluate constructor defaults after validation. Each `new` expression creates a fresh instance. Nested DTO and item defaults retain their declared objects.
+- `schema()` uses the first complete `required_if` rule even if an earlier one lacks arguments.
+- The built-in date decoder reports invalid dates containing an embedded NUL byte as field errors.
+- A failed recursive metadata build no longer leaves partially checked classes in the cache.
+
+### Performance
+
+- The factory reads only the PSR-7 sources used by the input class.
+- Once the input has an error, the factory keeps no further resolved nested objects or list items while it collects the remaining errors. An invalid list item also releases the items resolved before it.
+- The validation rule map and the list fields to type-check before construction are computed once per class instead of on every request.
+
 ## 1.1.0 — 2026-10-28
 
 An empty input means one thing: `null`, and a `""` the field's type cannot hold, are no value. The factory reads such a `""` as `null` before validation, the validator checks a `null` like a missing field — by presence rules alone — and the field holds `null`, keeps its default or reports `required`. Values, absent fields and `schema()` are unchanged. See the [upgrade guide](https://solophp.github.io/Input/guide/upgrading).

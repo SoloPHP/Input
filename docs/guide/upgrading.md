@@ -1,5 +1,46 @@
 # Upgrading
 
+## From 1.1 to 1.2 {#from-1-1-to-1-2}
+
+PHP and dependency requirements are unchanged. Check where you declare field attributes and how you read object defaults from `schema()`.
+
+### Declare field attributes on properties
+
+In 1.1 the factory silently ignored Solo Input attributes on constructor parameters without property promotion. In 1.2 it throws [`ConfigurationException`](/api/exceptions#attributeonparameter) when it builds the class metadata.
+
+If the constructor assigns a parameter to a separately declared property, move the attribute to that property.
+
+```php
+#[Validate('string|max:100')]
+public string $name;
+
+public function __construct(string $name)
+{
+    $this->name = $name;
+}
+```
+
+You can also promote the parameter. Existing promoted properties need no changes.
+
+```php
+public function __construct(
+    #[Validate('string|max:100')]
+    public string $name,
+) {}
+```
+
+### Read object defaults from the schema
+
+In 1.1, [`schema()`](/features/schema) could return PHP objects in the `default` field. In 1.2 it replaces non-enum objects with `null`, including objects inside arrays. Enum cases still export as their backing value or case name.
+
+| Constructor parameter | `hasDefault` | `default` in 1.2 |
+|---|---|---|
+| `public DateTimeImmutable $start` | `false` | `null` |
+| `public DateTimeImmutable $start = new DateTimeImmutable()` | `true` | `null` |
+| `public array $stops = [new Address()]` | `true` | `[null]` |
+
+Use `hasDefault` to check whether a default exists. If you need the actual object, read it from the constructed DTO. When an explicit `null` resets a non-nullable field, the factory now evaluates its default after validation succeeds. Each `new` expression creates a fresh instance.
+
 ## From 1.0 to 1.1
 
 1.1 settles what an empty input means: `null`, and a `""` the field's type cannot hold, are no value. The factory reads such a `""` as `null` before validation, the validator checks a `null` like a missing field — by presence rules alone — and the field then holds `null`, keeps its default, or reports `required`. That needs [solophp/validator](https://github.com/SoloPHP/Validator) 4.2, which reads `null` this way, and solophp/contracts 1.8, which makes it part of `ValidatorInterface`. Attributes, `InputFactory`, `Inputs` and the schema format stay as they were.

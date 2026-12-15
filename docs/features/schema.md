@@ -12,7 +12,7 @@ public function schema(string $className): array
 |-----------|------|-------------|
 | `$className` | `class-string` | An `#[Input]` class to describe |
 
-**Returns:** a map of **input key** → field schema — the same keys the client sends and `ValidationException` reports errors under.
+`schema()` maps each **input key** to its field schema. [Validation errors](/features/validation#error-keys-follow-the-input) use the full input path, including the item key for lists. In the example below, the `variants` schema describes `sku` once. An error for the first variant’s SKU appears under `variants.0.sku`.
 
 ## Example
 
@@ -114,7 +114,7 @@ $schema = $factory->schema(UpdateProductInput::class);
 | `required` | `bool` | Whether the client must send it: a `required` rule, or no default — absent, it fails `required` |
 | `requiredIf` | `{field, value} \| null` | First well-formed `required_if`; `field` is the referenced field's input key |
 | `hasDefault` | `bool` | Whether the property declares a default |
-| `default` | `mixed` | The default (an enum case as its value); `null` without one |
+| `default` | `mixed` | The default in JSON form. Enum cases use their value or name. Other objects and absent defaults appear as `null` |
 | `rules` | `list<{name, args}>` | Full normalized rule list |
 | `format` | `string` | Only for `#[DateFormat]` dates |
 | `cases` | `list<int\|string>` | Only for `BackedEnum` properties: the allowed values |
@@ -133,7 +133,9 @@ Generated (`#[Generator]`) and `#[FromContext]` properties are left out — the 
 
 ### `required` vs `requiredIf`
 
-`required` reflects the **literal** `required` rule only. Conditional requiredness lives in `requiredIf` — the first well-formed `required_if`, as `{field, value}` — and the rule itself is still present in `rules`. A `required_if` missing an argument is treated as absent.
+A field without a constructor default has `required: true`, even if its PHP type allows `null`. A literal `required` rule on a field with a default is a configuration error.
+
+`requiredIf` summarizes the first `required_if` with at least two arguments and maps the property name to its input key. For `required_if:status,cancelled,rejected`, the summary contains `value: "cancelled"`. Read `rules` for all alternatives and additional conditions. The validator receives the original rule string.
 
 ### Shared input keys
 
@@ -153,7 +155,7 @@ Each rule string is split with the same semantics the factory uses internally:
 
 ### JSON-safe by construction
 
-Every emitted value is a scalar or array — no `ReflectionProperty`, enums, objects, or closures leak through — so the result round-trips losslessly through `json_encode` / `json_decode`.
+The schema contains arrays, scalars and `null`. When exporting defaults, `schema()` evaluates constructor parameter defaults, including `new` expressions. It replaces non-enum objects with `null` even inside arrays. Check `hasDefault` to distinguish a declared default from its absence.
 
 ### Changes from 3.x
 

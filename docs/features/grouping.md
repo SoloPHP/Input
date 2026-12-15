@@ -404,7 +404,7 @@ $query->orderBy($order['orderBy'], $order['orderDir']);
 Groups compose with the rest of the attribute family:
 
 ```php
-use Solo\Input\Attributes\{Validate, PostProcess, Generator, Group, Exclude};
+use Solo\Input\Attributes\{Input, Validate, PostProcess, Generator, Group, Exclude};
 
 #[Input]
 final class ComplexInput

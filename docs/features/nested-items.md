@@ -1,6 +1,6 @@
 # Nested Objects and Items
 
-A field typed with an `#[Input]` class is a **nested object**; `#[Items]` makes an array field a **list** of them. Either way the child DTO runs its full pipeline — read, normalize, validate, decode, post-process, generate — and its errors come back under the path the client used.
+A field typed with an `#[Input]` class is a **nested object**. Use `#[Items]` for a **list** of nested objects. Each child DTO goes through the same processing stages as its parent. Validation errors are keyed by the full input path, including the original item key for lists.
 
 ## Nested Objects
 
@@ -40,7 +40,9 @@ $dto->address->city;   // 'Kyiv'
 Inputs::toArray($dto);       // ['carrier' => 'ups', 'address' => ['city' => 'Kyiv', 'zip' => '01001'], 'billing' => null]
 ```
 
-Errors use the field path: `address.zip` for a field of the nested object, `address` itself (`['rule' => 'array']`) when the value is not an object. `""` is no value — `null`, the default, or `required` — for a nested object and an `#[Items]` list alike; an empty list is `[]`. A `#[Normalize]` on the field runs before validation and can turn a JSON string into the object to read. Nested objects can contain `#[Items]` lists and further nested objects (`from.stock.0.quantity`).
+If the request omits `address`, the `required` error appears under `address`. If it includes an address with only a city, the missing ZIP code produces a `required` error under `address.zip`. A value such as `"Kyiv"` for the whole address produces an `array` error under `address`.
+
+For both nested objects and `#[Items]` lists, `""` counts as [no value](/features/validation#no-value). An empty list is `[]`. A `#[Normalize]` on the field runs before validation and can turn a JSON string into the object to read. Nested objects can contain `#[Items]` lists and further nested objects (`from.stock.0.quantity`).
 
 The nested class must be marked `#[Input]` and be concrete; it is validated together with its parent when metadata is built. A field typed with a class that is not an input class needs a `#[Caster]`, a `#[Generator]` or `#[FromContext]`.
 
@@ -142,7 +144,7 @@ try {
     $e->getErrors();
     // [
     //     'items.0.product' => [['rule' => 'required']],
-    //     'items.1.quantity' => [['rule' => 'min', 'params' => ['1']]],
+    //     'items.1.quantity' => [['rule' => 'min_value', 'params' => ['1']]],
     // ]
 }
 ```
@@ -154,7 +156,7 @@ $e->getErrors();
 // [
 //     'customer'         => [['rule' => 'required']],
 //     'items.0.product'  => [['rule' => 'required']],
-//     'items.1.quantity' => [['rule' => 'min', 'params' => ['1']]],
+//     'items.1.quantity' => [['rule' => 'min_value', 'params' => ['1']]],
 // ]
 ```
 
@@ -178,7 +180,7 @@ $e->getErrors();
 Child input classes support the full attribute set:
 
 ```php
-use Solo\Input\Attributes\{Validate, Cast, PostProcess, Generator, Group};
+use Solo\Input\Attributes\{Input, Validate, Cast, PostProcess, Generator, Group};
 use Solo\Input\Attributes\Source\FromContext;
 
 #[Input]

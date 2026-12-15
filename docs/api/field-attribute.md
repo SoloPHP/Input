@@ -1,8 +1,8 @@
 # Attributes API
 
-14 attribute classes organised into two namespaces. See [Attributes (feature guide)](/features/field-attribute) for usage patterns and examples.
+16 attribute classes organised into two namespaces. See [Attributes (feature guide)](/features/field-attribute) for usage patterns and examples.
 
-`#[Input]` targets the class. Every other attribute targets `Attribute::TARGET_PROPERTY` (`#[EmptyToNull]` and `#[NoTrim]` also `TARGET_CLASS`) and is not repeatable — at most one of each per field. On a promoted constructor parameter PHP applies it to the property, where it is read.
+`#[Input]` targets the class. Every other attribute targets `Attribute::TARGET_PROPERTY` (`#[EmptyToNull]` and `#[NoTrim]` also `TARGET_CLASS`) and is not repeatable — at most one of each per field. On a promoted constructor parameter PHP applies it to the property, where it is read; on a parameter that is not promoted it fails the build with [`attributeOnParameter`](/api/exceptions#attributeonparameter).
 
 ---
 
@@ -16,7 +16,7 @@ final class Input
 }
 ```
 
-Marks an input class. `InputFactory` builds it through its constructor, a field typed with it is a nested DTO, and `#[Items]` accepts it. Its constructor parameters are its fields: each needs a public property of the same name — promoted, or inherited from a parent constructor. A field with a default is optional; one without fails `required` when absent. The marker on a parent class applies to its subclasses. Building a class without it throws `ConfigurationException::notAnInput`.
+Marks an input class. `InputFactory` builds it through its constructor, a field typed with it is a nested DTO, and `#[Items]` accepts it. Its constructor parameters are its fields: each needs a public property of the same name — promoted, declared in the class, or inherited from a parent. A field with a default is optional; one without fails `required` when absent. The marker on a parent class applies to its subclasses. Building a class without it throws `ConfigurationException::notAnInput`.
 
 `partial: true` marks the body of a partial update (PATCH). An absent field still reads as its default, but [`Inputs::toArray()`](/api/input-factory#toarray) leaves it out unless called with `onlyProvided: false` — the array is the change set, so a default never overwrites what is stored. A subclass without a marker of its own keeps the parent's flag; one with `#[Input]` decides for itself. A `null` clears a nullable field; `filled` in its rules keeps one from being cleared.
 
@@ -202,16 +202,16 @@ The field is processed normally but omitted from `Inputs::toArray()`; `Inputs::g
 ## Field source enum — `Solo\Input\FieldSource`
 
 ```php
-enum FieldSource
+enum FieldSource: string
 {
-    case Body;
-    case Query;
-    case Route;
-    case Context;
+    case Body = 'body';
+    case Query = 'query';
+    case Route = 'route';
+    case Context = 'context';
 }
 ```
 
-Stored in the field metadata and used by `InputFactory` to dispatch to the correct bag at lookup time.
+Stored in the field metadata and used by `InputFactory` to dispatch to the correct bag at lookup time. Its value is the `source` that [`schema()`](/features/schema) reports.
 
 ---
 

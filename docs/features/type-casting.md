@@ -1,10 +1,10 @@
 # Type Casting
 
-The library automatically casts input values based on property types, with optional `#[Cast]` and `#[Caster]` attributes for explicit control.
+Solo Input automatically casts values based on declared property types. Use `#[Cast]` to select a built-in conversion, `#[Caster]` to supply a custom caster, or `#[DateFormat]` to specify a [date format](#dates).
 
 ## Automatic Casting (driven by declared type)
 
-When no `#[Cast]` or `#[Caster]` is specified, values are cast based on the property type:
+The following declarations work without casting attributes.
 
 ```php
 public int $count,                // Cast to int
@@ -39,7 +39,7 @@ public true $acceptTerms,         // true, "1", "yes", "on" → true; "0", false
 public string|false $nickname,    // false → false, "x" → "x"
 ```
 
-Casts are **lossless**: a value is converted only when nothing is lost on the way — `"42"` becomes `42`, but `"42abc"` does not become `42`. Everything else is a validation error.
+Casts reject malformed input. For example, `"42"` becomes `42`, while `"42abc"` fails the integer cast. Floating-point conversions follow PHP precision and rounding.
 
 ## Cast Failures Are Validation Errors
 
@@ -106,6 +106,8 @@ Strings follow `FILTER_VALIDATE_INT`: digits with an optional sign — no fracti
 | `12.34`, `"12.34"`, `"1e3"` | `12.34`, `12.34`, `1000.0` |
 | `5` | `5.0` |
 | `"9,99"`, `"abc"`, `true`, an array, `"1e400"` (overflows to `INF`) | `numeric` error |
+
+PHP may round very small numbers such as `"1e-400"` to `0.0`. Use [`#[Cast('decimal')]`](#decimal) with a numeric string to retain decimal digits and reject nonzero inputs that underflow to zero.
 
 ### Boolean
 
@@ -213,7 +215,7 @@ A number is read in the format like a string — `20240115` for `#[DateFormat('Y
 
 `#[DateFormat]` on an untyped or `mixed` property produces a `DateTimeImmutable`; on any other non-date type it is a `ConfigurationException`. It cannot be combined with `#[Cast]`, `#[Caster]` or `#[Items]`.
 
-`#[Cast]` has no date types: the class follows the field type, and `#[DateFormat]` fixes the format. `#[Cast('datetime')]` is an unknown cast type and fails the build.
+`#[Cast]` has no date types: the class follows the field type, and `#[DateFormat]` fixes the format. `#[Cast('datetime')]` names a class, not a cast type, and fails the build with `castExpectsBuiltInType`.
 
 ---
 

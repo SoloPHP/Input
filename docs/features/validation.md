@@ -77,7 +77,7 @@ final readonly class UpdateProductInput
 
 A rule of your own runs on a field with no value only if it is a presence rule: solophp/validator calls it for a missing or `null` field only when it implements `PresenceRule`, and never a callback. So `#[Validate('accepted')] public bool $terms = false` takes `false` for `null` or `""`, as it does for a missing key: drop the default and write `required|accepted`.
 
-A `null` the application passes in `#[FromContext]` is no value too: a nullable field gets `null`, one with a default keeps it, and one with neither throws `UnexpectedValueException`, as a missing context key does.
+A `null` in `#[FromContext]` follows the same default and nullability rules. A missing key without a default or a `null` that the field cannot accept raises `UnexpectedValueException`. Explicit validation runs first. For example, adding `#[Validate('required|integer')]` makes a missing context key a `required` error in `ValidationException`.
 
 A `nullable` you write keeps working. With solophp/validator it also lets a blank `""` or `[]` past the other rules: where `""` means no value, say so with `#[EmptyToNull]`.
 
@@ -119,7 +119,7 @@ Note that unlike literal `required`, a `required_*` rule combined with a default
 ## Common Rules
 
 ::: info Validator Implementation
-Available rules depend on your `ValidatorInterface` implementation. The examples below assume [solophp/validator](https://github.com/SoloPHP/Validator) 4.1.
+Available rules depend on your `ValidatorInterface` implementation. The examples below assume [solophp/validator](https://github.com/SoloPHP/Validator) 4.2.
 :::
 
 | Rule | Description | Example |
@@ -164,6 +164,7 @@ Cross-field references in rules (`unique:users,email,{id}`, `exists:…,scope_co
 So declare the referenced field as a real property:
 
 ```php
+use Solo\Input\Attributes\{Input, Validate};
 use Solo\Input\Attributes\Source\{FromRoute, FromContext};
 
 #[Input]
@@ -201,7 +202,7 @@ All errors of a request come back in one `ValidationException`: the validator's 
 
 ### Error keys follow the input
 
-Errors are keyed by where the client put the value, so a form can map them to its fields without knowing the PHP property names:
+Validation errors are keyed by **input path**, including errors for missing fields. For example, if `$customerId` reads from `customer.id`, a missing ID and an invalid ID both produce errors under `customer.id`. A form can use this path without knowing the PHP property name.
 
 | Property | Error key |
 |----------|-----------|
@@ -294,7 +295,7 @@ interface ValidatorInterface
 
 We recommend [solophp/validator](https://github.com/SoloPHP/Validator).
 
-`validate()` runs once per input object and gets the rules of every field the client sends. An absent field's key is missing from the data, and a field with [no value](#no-value) is `null` in it. Since solophp/contracts 1.8 the interface says how both are checked: by presence rules alone. A validator of your own has to keep that; solophp/validator does from 4.2.
+When there are rules to check, the factory calls `validate()` once per input object. It includes rules for missing fields. An absent field has no key in the data. A field with [no value](#no-value) has the value `null`. Since solophp/contracts 1.8, validators must apply only presence rules in both cases. solophp/validator supports this behavior from version 4.2.
 
 ---
 

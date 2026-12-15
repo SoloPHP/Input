@@ -15,7 +15,7 @@ Handlers are classes implementing the matching interface. Functions, method-name
 Normalizers run for every present field, even an explicit `null` or empty string. They accept `mixed`; there is no signature-based conversion or automatic skip. Leave unsupported input for validation or throw `FieldValidationException` for the current field.
 
 ```php
-use Solo\Input\Attributes\{Normalize, Validate};
+use Solo\Input\Attributes\{Input, Normalize, Validate};
 use Solo\Input\Contracts\NormalizerInterface;
 use Solo\Input\ProcessContext;
 
@@ -151,7 +151,10 @@ declared item class without rerunning the child's pipeline.
 To decode a JSON string into raw items, use a normalizer before the standard child pipeline:
 
 ```php
-use Solo\Input\Attributes\Items;
+use Solo\Input\Attributes\{Items, Normalize, Validate};
+use Solo\Input\Contracts\NormalizerInterface;
+use Solo\Input\Exceptions\FieldValidationException;
+use Solo\Input\ProcessContext;
 
 final class JsonArrayNormalizer implements NormalizerInterface
 {

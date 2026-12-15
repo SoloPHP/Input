@@ -26,6 +26,8 @@ final readonly class CreateUserInput
 
 - A field with a default is optional; one without is required: when the input lacks it, the field fails `required` — even without a `required` rule. Declare required fields first, as PHP expects.
 - The factory calls the constructor once, after the whole input is valid, with named arguments; an absent optional field takes its default. The constructor may check invariants of its own — an exception it throws propagates.
+- Put field attributes on the public property. Promoted constructor parameters work directly. For a separately declared property, placing a Solo Input attribute on the parameter raises [`ConfigurationException`](./exceptions#attributeonparameter).
+- An explicit reset to a non-nullable field's default evaluates the default after validation and before post-processing. Each `new` expression produces a fresh object. The reset counts as supplied for `Inputs::provided()`.
 - A `readonly` class is the natural shape: the DTO cannot change after validation. A plain class works too.
 - Inheritance works: `#[Input]` on a parent applies to its subclasses, and a subclass constructor may pass inherited fields on to `parent::__construct()` — their attributes stay on the parent's properties.
 - Every constructor parameter must have a public property of its name; a field attribute on a property that is not a constructor parameter fails the build, as it would never run.
@@ -68,7 +70,7 @@ public function fromQuery(
 ): object
 ```
 
-The same with query parameters as the default source (GET).
+Uses query parameters as the default source (GET). The factory reads the parsed body only for fields marked `#[FromBody]`. A class that takes all its fields from route and context needs neither request bag.
 
 ### fromArray()
 

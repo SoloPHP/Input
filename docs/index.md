@@ -4,7 +4,7 @@ layout: home
 hero:
   name: Solo Input
   text: Typed, validated input DTOs
-  tagline: Turn HTTP input into immutable, strictly typed objects built through their constructor — validated, cast and processed by attributes.
+  tagline: Solo Input validates HTTP input and automatically casts values based on declared property types before calling your DTO’s constructor.
   image:
     src: /logo.svg
     alt: Solo Input
@@ -24,14 +24,14 @@ features:
     title: Explicit source binding
     details: 'The default source comes from the factory method (body / query). #[FromRoute], #[FromContext] and #[FromBody] override it per field. No implicit merging.'
   - icon: 🔄
-    title: Lossless type casting
-    details: Driven by the declared type — int, float, bool, string, array, DateTime, backed enums and custom casters. "12abc" for an int is a validation error, not 12.
+    title: Automatic type casting
+    details: 'An int property accepts "12" and rejects "12abc". Use #[Cast] to select a built-in conversion or #[Caster] to supply your own.'
   - icon: ✅
     title: All errors at once
-    details: Rules go to your ValidatorInterface; a field sent with no value is checked by presence rules alone, and one without a default that the input lacks fails required. Errors come back together, keyed by the input path — address.city, lines.0.qty.
+    details: 'One ValidationException contains all errors, keyed by input path. A missing city in an address appears under address.city. An invalid quantity in the first item appears under items.0.quantity.'
   - icon: 🔧
     title: Processing stages
-    details: 'Normalize raw input, cast it to the declared type, post-process decoded values, generate the rest — each with its own focused attribute.'
+    details: 'Use attributes to normalize raw input before validation, post-process decoded values, or generate fields after validation succeeds.'
   - icon: 🪆
     title: Nested DTOs
     details: 'A field typed with an #[Input] class is a nested object; #[Items] makes a list of them.'
@@ -40,7 +40,7 @@ features:
     details: 'Inputs::provided() tells a field the client sent — even as null — from one left at its default; Inputs::toArray($input, onlyProvided: true) is the change set, and the default for a class marked #[Input(partial: true)].'
   - icon: 📐
     title: Schema export
-    details: schema() emits the JSON-serializable input contract keyed like the errors — types, requiredness, rules, defaults, date formats, enum cases, nested schemas.
+    details: 'schema() describes each field by its input key and includes types, validation rules, defaults, date formats, enum cases and nested schemas.'
 ---
 
 <style>
@@ -88,7 +88,7 @@ $input = $factory->fromBody(UpdateProductInput::class, $request, route: ['id' =>
 
 $input->id;        // int — from the URL path
 $input->name;      // string — from the body
-$input->price;     // float — cast without loss
+$input->price;     // float — "12.50" becomes 12.5
 $input->revision;  // string — generated
 $input->stock;     // int — 0 when the client left it out
 ```

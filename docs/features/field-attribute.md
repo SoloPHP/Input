@@ -8,7 +8,7 @@ There are three groups:
 2. **Source attributes** (under `Solo\Input\Attributes\Source\*`) — declare WHERE the value comes from. Optional; without one the field reads from the default-source bag.
 3. **Pipeline attributes** (under `Solo\Input\Attributes\*`) — describe what to do with the value (validate, cast, transform, generate, group, exclude).
 
-Field attributes go on the constructor parameters; PHP applies them to the promoted properties, where the factory reads them.
+Field attributes belong on the property. On a promoted constructor parameter PHP applies them to the property, where the factory reads them; on a parameter that is not promoted they fail the build with [`attributeOnParameter`](/api/exceptions#attributeonparameter).
 
 ## Overview
 
@@ -274,7 +274,7 @@ State that is not input stays out of the constructor: a property the constructor
 ## Complete example
 
 ```php
-use Solo\Input\Attributes\{Validate, DateFormat, Normalize, PostProcess, Generator, Items, Group, Exclude};
+use Solo\Input\Attributes\{Input, Validate, DateFormat, Normalize, PostProcess, Generator, Items, Group, Exclude};
 use Solo\Input\Attributes\Source\{FromRoute, FromContext};
 
 #[Input]
