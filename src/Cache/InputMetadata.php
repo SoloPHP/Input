@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Solo\Input\Cache;
 
 use ReflectionClass;
-use Solo\Input\Contracts\GeneratorInterface;
+use Solo\Input\FieldSource;
 
 /**
  * Cached metadata for an input class
@@ -22,24 +22,71 @@ final readonly class InputMetadata
      */
     public array $names;
 
+    /** @var list<PropertyMetadata> */
+    public array $generated;
+
+    /** @var list<PropertyMetadata> */
+    public array $postProcessed;
+
+    /** @var array<string, list<PropertyMetadata>> */
+    public array $groups;
+
+    /** @var array<string, string> Original rule strings, including absent fields. */
+    public array $validationRules;
+
+    /** @var list<PropertyMetadata> Lists to recheck before construction. */
+    public array $producedLists;
+
+    public bool $usesDefaultSource;
+    public bool $usesBody;
+
     /**
-     * @param class-string                                    $className
-     * @param array<string, PropertyMetadata>                 $properties
-     * @param ReflectionClass<covariant object>               $reflection
-     * @param array<string, class-string<GeneratorInterface>> $generated     `#[Generator]` property → generator
-     * @param array<string, string>                           $postProcessed Post-processed property → handler
-     * @param array<string, list<string>>                     $groups        `#[Group]` name → member property names
-     * @param bool                                            $partial       `toArray()` defaults to the provided fields
+     * @param class-string $className
+     * @param array<string, PropertyMetadata> $properties
+     * @param ReflectionClass<covariant object> $reflection
      */
     public function __construct(
         public string $className,
         public array $properties,
         public ReflectionClass $reflection,
-        public array $generated,
-        public array $postProcessed,
-        public array $groups,
-        public bool $partial = false,
+        public bool $partial,
     ) {
         $this->names = array_fill_keys(array_keys($properties), true);
+        $rules = [];
+        $lists = [];
+        $generated = [];
+        $postProcessed = [];
+        $groups = [];
+        $usesDefaultSource = false;
+        $usesBody = false;
+        foreach ($properties as $name => $property) {
+            if ($property->generator !== null) {
+                $generated[] = $property;
+            } elseif ($property->source === null) {
+                $usesDefaultSource = true;
+            } elseif ($property->source === FieldSource::Body) {
+                $usesBody = true;
+            }
+            if ($property->validationRules !== null) {
+                $rules[$name] = $property->validationRules;
+            }
+            if ($property->producedItems !== null) {
+                $lists[] = $property;
+            }
+            if ($property->postProcessor !== null) {
+                $postProcessed[] = $property;
+            }
+            if ($property->group !== null) {
+                $groups[$property->group][] = $property;
+            }
+        }
+
+        $this->validationRules = $rules;
+        $this->producedLists = $lists;
+        $this->generated = $generated;
+        $this->postProcessed = $postProcessed;
+        $this->groups = $groups;
+        $this->usesDefaultSource = $usesDefaultSource;
+        $this->usesBody = $usesBody;
     }
 }

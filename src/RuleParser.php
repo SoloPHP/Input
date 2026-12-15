@@ -57,18 +57,4 @@ final class RuleParser
 
         return $parsed;
     }
-
-    /**
-     * Whether `$rules` contains a rule whose name equals `$ruleName`.
-     */
-    public static function has(?string $rules, string $ruleName): bool
-    {
-        foreach (self::parse($rules) as $rule) {
-            if ($rule['name'] === $ruleName) {
-                return true;
-            }
-        }
-
-        return false;
-    }
 }

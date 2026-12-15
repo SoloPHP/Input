@@ -38,6 +38,21 @@ final class MetadataTraversalTest extends TestCase
         );
     }
 
+    public function testFailedCycleDoesNotPublishPartiallyCheckedClasses(): void
+    {
+        $cache = new ReflectionCache();
+        $valid = $cache->get(RecursiveInput::class);
+        foreach ([BrokenCycle::class, CycleLink::class, BrokenCycle::class] as $root) {
+            try {
+                $cache->get($root);
+                self::fail("Expected configuration failure for {$root}");
+            } catch (ConfigurationException $e) {
+                self::assertStringContainsString(BrokenCycle::class . '::$title', $e->getMessage());
+            }
+            self::assertSame($valid, $cache->get(RecursiveInput::class));
+        }
+    }
+
     public function testAbsentItemsAreValidatedBeforeInputProcessing(): void
     {
         Inputs::clearCache();
@@ -157,4 +172,23 @@ class RelativeChildInput extends RelativeBaseInput
 
 final class RelativeGrandchildInput extends RelativeChildInput
 {
+}
+
+#[Input]
+final class BrokenCycle
+{
+    public function __construct(
+        public ?CycleLink $next = null,
+        #[Validate('required')]
+        public string $title = '',
+    ) {
+    }
+}
+
+#[Input]
+final class CycleLink
+{
+    public function __construct(public ?BrokenCycle $next = null)
+    {
+    }
 }

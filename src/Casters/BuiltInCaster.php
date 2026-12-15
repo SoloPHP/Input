@@ -160,7 +160,8 @@ final class BuiltInCaster
             $value = (string) $value;
         }
 
-        if (!is_string($value) || $value === '') {
+        // createFromFormat() throws ValueError on embedded NUL bytes.
+        if (!is_string($value) || $value === '' || str_contains($value, "\0")) {
             return null;
         }
 

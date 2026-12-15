@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Solo\Input;
 
-use Solo\Input\Cache\MetadataBuilder;
+use Solo\Input\Cache\AttributeReader;
 use Solo\Input\Cache\ReflectionCache;
 use Solo\Input\Grouping\GroupBuilder;
 use Solo\Input\Pipeline\ProvidedFields;
@@ -63,12 +63,12 @@ final class Inputs
             $value = $property->reflection->getValue($input);
             $onlyProvidedChildren = $onlyProvided && $property->buildsChildren;
 
-            if (is_object($value) && MetadataBuilder::isInputClass($value::class)) {
+            if (is_object($value) && AttributeReader::isInputClass($value::class)) {
                 $value = self::toArray($value, $onlyProvidedChildren && ProvidedFields::knows($value));
             } elseif (is_array($value)) {
                 $exported = [];
                 foreach ($value as $key => $item) {
-                    $exported[$key] = is_object($item) && MetadataBuilder::isInputClass($item::class)
+                    $exported[$key] = is_object($item) && AttributeReader::isInputClass($item::class)
                         ? self::toArray($item, $onlyProvidedChildren && ProvidedFields::knows($item))
                         : $item;
                 }

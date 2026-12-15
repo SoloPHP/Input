@@ -72,6 +72,14 @@ final class ConfigurationException extends Exception
         ));
     }
 
+    public static function attributeOnParameter(string $className, string $name, string $attribute): self
+    {
+        return new self(
+            "Parameter \${$name} of {$className}::__construct() has #[{$attribute}] but is not promoted. " .
+            "Move #[{$attribute}] to the public property or promote the parameter."
+        );
+    }
+
     /**
      * A field attribute on a property no constructor parameter names — it
      * would never run.

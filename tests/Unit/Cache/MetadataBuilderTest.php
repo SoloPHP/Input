@@ -80,7 +80,7 @@ final class MetadataBuilderTest extends TestCase
         $properties = $this->builder->build(ResultGuardInput::class)->properties;
         $guarded = array_keys(array_filter(
             $properties,
-            static fn($property) => $property->resultGuard !== null,
+            static fn($property) => $property->cast->resultGuard !== null,
         ));
 
         // Built-in decoders and child construction already yield the declared
@@ -92,12 +92,12 @@ final class MetadataBuilderTest extends TestCase
     {
         $properties = $this->builder->build(DateTypesInput::class)->properties;
 
-        $this->assertSame('Y-m-d H:i:s', $properties['formatted']->dateFormat);
+        $this->assertSame('Y-m-d H:i:s', $properties['formatted']->cast->dateFormat);
         $this->assertSame(
             ['rule' => 'date_format', 'params' => ['Y-m-d H:i:s']],
-            $properties['formatted']->castFailure,
+            $properties['formatted']->cast->failure,
         );
-        $this->assertSame(['rule' => 'date'], $properties['mutable']->castFailure);
+        $this->assertSame(['rule' => 'date'], $properties['mutable']->cast->failure);
     }
 
     /** @return iterable<string, non-empty-list<string>> */
@@ -111,6 +111,9 @@ final class MetadataBuilderTest extends TestCase
         yield 'parameter without a property' => [
             UnpromotedParameterInput::class,
             'Parameter $page of ' . UnpromotedParameterInput::class . '::__construct() has no public property',
+        ];
+        yield 'source on a plain parameter' => [
+            ParameterAttributeInput::class, 'Parameter $tenantId', '#[FromContext]', 'property',
         ];
         yield 'private field' => [PrivateFieldInput::class, 'Parameter $secret of', 'has no public property'];
         yield 'variadic parameter' => [VariadicParameterInput::class, 'Parameter $tags of', 'Variadic parameters'];
@@ -473,5 +476,19 @@ final class BuilderInvalidItemsInput
         #[Items(BuilderItemInput::class)]
         public string $items,
     ) {
+    }
+}
+
+#[Input]
+final class ParameterAttributeInput
+{
+    public int $tenantId;
+
+    public function __construct(
+        /** @phpstan-ignore attribute.target (intentionally on a non-promoted parameter) */
+        #[FromContext('tenantId')]
+        int $tenantId,
+    ) {
+        $this->tenantId = $tenantId;
     }
 }

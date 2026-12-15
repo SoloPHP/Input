@@ -104,6 +104,7 @@ final readonly class SchemaBuilder
     private function describeField(PropertyMetadata $property, array $inputKeys, array $path): array
     {
         $rules = RuleParser::parse($property->validationRules);
+        $cast = $property->cast;
 
         $field = [
             'property'   => $property->name,
@@ -111,24 +112,24 @@ final readonly class SchemaBuilder
             'type'       => $property->type,
             'nullable'   => $property->isNullable,
             // A field without a default fails `required` when absent, whatever its rules.
-            'required'   => $property->isRequired || !$property->hasDefault,
+            'required'   => !$property->hasDefault,
             'requiredIf' => $this->extractRequiredIf($rules, $inputKeys),
             'hasDefault' => $property->hasDefault,
-            'default'    => $this->export($property->defaultValue),
+            'default'    => $this->export($property->defaultValue()),
             'rules'      => $rules,
         ];
 
-        if ($property->dateFormat !== null) {
-            $field['format'] = $property->dateFormat;
+        if ($cast->dateFormat !== null) {
+            $field['format'] = $cast->dateFormat;
         }
-        if ($property->enumClass !== null) {
-            $field['cases'] = array_column($property->enumClass::cases(), 'value');
+        if ($cast->enumClass !== null) {
+            $field['cases'] = array_column($cast->enumClass::cases(), 'value');
         }
         // What the client may send when the type does not say it: any JSON
         // value for #[Cast('json')], a number for #[Cast('decimal')], a float
         // for #[Cast('float')] on int|float.
-        if ($property->effectiveCastType !== null && $property->effectiveCastType !== $property->type) {
-            $field['cast'] = $property->effectiveCastType;
+        if ($cast->builtIn !== null && $cast->builtIn !== $property->type) {
+            $field['cast'] = $cast->builtIn;
         }
         if ($property->emptyToNull) {
             $field['emptyToNull'] = true;
@@ -177,7 +178,7 @@ final readonly class SchemaBuilder
             }
 
             if (!isset($rule['args'][0], $rule['args'][1])) {
-                return null;
+                continue;
             }
 
             return ['field' => $inputKeys[$rule['args'][0]] ?? $rule['args'][0], 'value' => $rule['args'][1]];
@@ -194,6 +195,7 @@ final readonly class SchemaBuilder
         return match (true) {
             $value instanceof BackedEnum => $value->value,
             $value instanceof UnitEnum => $value->name,
+            is_object($value) => null,
             is_array($value) => array_map($this->export(...), $value),
             default => $value,
         };

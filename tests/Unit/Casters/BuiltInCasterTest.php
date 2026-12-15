@@ -51,6 +51,12 @@ final class BuiltInCasterTest extends TestCase
         }
     }
 
+    public function testFloatUnderflowFollowsPhpWhileDecimalRejectsIt(): void
+    {
+        self::assertSame(0.0, $this->caster->cast('float', '1e-400'));
+        self::assertNull($this->caster->cast('decimal', '1e-400'));
+    }
+
     public function testCastJsonEncodesStructuredInput(): void
     {
         $this->assertSame('{"a":1}', $this->caster->cast('json', ['a' => 1]));

@@ -56,12 +56,9 @@ final readonly class TypeGuard
             $intersection = [];
             foreach ($member instanceof ReflectionIntersectionType ? $member->getTypes() : [$member] as $named) {
                 if ($named instanceof ReflectionNamedType) {
-                    $name = $named->isBuiltin() ? strtolower($named->getName()) : $named->getName();
-                    $intersection[] = match ($name) {
-                        'self' => $scope,
-                        'parent' => get_parent_class($scope) ?: $name,
-                        default => $name,
-                    };
+                    $intersection[] = $named->isBuiltin()
+                        ? strtolower($named->getName())
+                        : self::resolveName($named->getName(), $scope);
                 }
             }
             $alternatives[] = $intersection;
@@ -76,6 +73,21 @@ final readonly class TypeGuard
         }
 
         return new self($type->allowsNull(), $alternatives, $casts);
+    }
+
+    /**
+     * A class type name as declared, with `self` and `parent` resolved in
+     * the declaring class.
+     *
+     * @param class-string $scope
+     */
+    public static function resolveName(string $name, string $scope): string
+    {
+        return match ($name) {
+            'self' => $scope,
+            'parent' => get_parent_class($scope) ?: $name,
+            default => $name,
+        };
     }
 
     public function accepts(mixed $value): bool

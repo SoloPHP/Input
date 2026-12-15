@@ -21,8 +21,8 @@ final class GroupBuilder
     {
         $result = [];
 
-        foreach ($metadata->groups[$groupName] ?? [] as $name) {
-            $property = $metadata->properties[$name];
+        foreach ($metadata->groups[$groupName] ?? [] as $property) {
+            $name = $property->name;
             if (!$property->reflection->isInitialized($input)) {
                 continue;
             }

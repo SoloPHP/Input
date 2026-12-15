@@ -23,6 +23,14 @@ final class ProcessingStagesTest extends TestCase
         $this->factory = new InputFactory(new RawValidator());
     }
 
+    public function testSharedGeneratorUsesSeparateOptionsPerField(): void
+    {
+        for ($call = 0; $call < 2; ++$call) {
+            $dto = $this->factory->fromArray(GeneratedIdsInput::class, []);
+            self::assertSame([17, 42], [$dto->userId, $dto->tenantId]);
+        }
+    }
+
     public function testACasterGetsABlankOnlyWhereItsTypeHoldsAString(): void
     {
         $dto = $this->factory->fromArray(BlankCustomInput::class, [
@@ -70,6 +78,35 @@ final class ProcessingStagesTest extends TestCase
         }
     }
 
+    public function testMixedListStillChecksValidItemsAfterAnError(): void
+    {
+        try {
+            $this->factory->fromArray(TreeInput::class, [
+                'title' => 'ok',
+                'children' => [
+                    ['amount' => '1'],
+                    'broken' => false,
+                    ['amount' => '2'],
+                    'bad' => ['amount' => 'x'],
+                    ['amount' => '3'],
+                ],
+            ]);
+            self::fail('Expected both item errors');
+        } catch (ValidationException $e) {
+            self::assertSame([
+                'children.broken' => [['rule' => 'array']],
+                'children.bad.amount' => [['rule' => 'integer', 'params' => ['decimal']]],
+            ], $e->getErrors());
+            self::assertSame([
+                'validate',
+                'normalize', 'validate', 'cast',
+                'normalize', 'validate', 'cast',
+                'normalize', 'validate', 'cast',
+                'normalize', 'validate', 'cast',
+            ], Trace::$stages);
+        }
+    }
+
     public function testNormalizerFieldErrorAlsoUsesItsInputPath(): void
     {
         try {
@@ -78,6 +115,24 @@ final class ProcessingStagesTest extends TestCase
         } catch (ValidationException $e) {
             self::assertSame(['payload.count' => [['rule' => 'normalization']]], $e->getErrors());
             self::assertSame(['normalize'], Trace::$stages);
+        }
+    }
+
+    public function testRejectedNormalizationDoesNotRemoveRulesFromTheCache(): void
+    {
+        try {
+            $this->factory->fromArray(RejectedNormalizationInput::class, ['payload' => ['count' => 1]]);
+            self::fail('Expected normalization failure');
+        } catch (ValidationException $e) {
+            self::assertSame(['normalize'], Trace::$stages);
+        }
+
+        try {
+            $this->factory->fromArray(RejectedNormalizationInput::class, []);
+            self::fail('Expected missing field');
+        } catch (ValidationException $e) {
+            self::assertSame(['normalize', 'validate'], Trace::$stages);
+            self::assertSame(['payload.count' => [['rule' => 'required']]], $e->getErrors());
         }
     }
 
@@ -254,8 +309,20 @@ final class IdGenerator implements GeneratorInterface
         Trace::record('generate');
         return match ($options['mode'] ?? '') {
             'aggregate' => throw new ValidationException(['amount' => [['rule' => 'late']]]),
-            default => 99,
+            default => $options['id'] ?? 99,
         };
+    }
+}
+
+#[Input]
+final readonly class GeneratedIdsInput
+{
+    public function __construct(
+        #[Generator(IdGenerator::class, options: ['id' => 17])]
+        public int $userId,
+        #[Generator(IdGenerator::class, options: ['id' => 42])]
+        public int $tenantId,
+    ) {
     }
 }
 
@@ -306,6 +373,7 @@ class RejectedNormalizationInput
     public function __construct(
         #[FromBody('payload.count')]
         #[Normalize(InputNormalizer::class, config: ['mode' => 'reject'])]
+        #[Validate('required|integer')]
         public int $amount,
     ) {
     }

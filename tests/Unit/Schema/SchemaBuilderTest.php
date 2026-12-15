@@ -71,6 +71,15 @@ final class SchemaBuilderTest extends TestCase
         $this->assertArrayNotHasKey('also', $this->build(SchemaFixtureInput::class)['name']);
     }
 
+    public function testRequiredIfKeepsTheFirstValueAndAllRuleArguments(): void
+    {
+        $schema = $this->build(SchemaFixtureInput::class);
+        self::assertSame('draft', $schema['state']['default']);
+        self::assertNull($schema['conditionalBad']['requiredIf']);
+        self::assertSame(['field' => 'company.type', 'value' => 'company'], $schema['taxId']['requiredIf']);
+        self::assertSame(['companyType', 'company', 'agency'], $schema['taxId']['rules'][1]['args']);
+    }
+
     public function testAFieldWithoutADefaultIsRequired(): void
     {
         $schema = $this->build(SchemaRequiredInput::class);
@@ -137,6 +146,8 @@ final class SchemaFixtureInput
         public ?SchemaAddressInput $address = null,
         #[Validate('nullable|required_if:onlyfield')]
         public ?string $conditionalBad = null,
+        #[Validate('required_if:incomplete|required_if:companyType,company,agency')]
+        public ?string $taxId = null,
     ) {
     }
 }

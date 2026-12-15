@@ -39,7 +39,7 @@ final class ReflectionCache
      */
     public function get(string $className): InputMetadata
     {
-        return $this->cache[$className] ??= $this->build($className);
+        return $this->cache[$className] ?? $this->build($className);
     }
 
     /**
@@ -50,9 +50,7 @@ final class ReflectionCache
      */
     public static function of(string $className): InputMetadata
     {
-        $shared = self::$shared ??= new self();
-
-        return $shared->cache[$className] ??= $shared->build($className);
+        return self::shared()->get($className);
     }
 
     /**
@@ -71,10 +69,17 @@ final class ReflectionCache
     /** @param class-string $className */
     private function build(string $className): InputMetadata
     {
+        // A completed child may refer back to an ancestor still being
+        // checked: when the root fails, forget the whole graph it built.
+        $snapshot = $this->building === [] ? $this->cache : null;
         $this->building[$className] = true;
-
         try {
-            return $this->builder->build($className);
+            return $this->cache[$className] = $this->builder->build($className);
+        } catch (\Throwable $e) {
+            if ($snapshot !== null) {
+                $this->cache = $snapshot;
+            }
+            throw $e;
         } finally {
             unset($this->building[$className]);
         }

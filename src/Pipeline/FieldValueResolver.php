@@ -4,10 +4,10 @@ declare(strict_types=1);
 
 namespace Solo\Input\Pipeline;
 
-use Solo\Input\Cache\PropertyMetadata;
+use Solo\Input\Cache\CastMetadata;
 use Solo\Input\Cache\InputMetadata;
+use Solo\Input\Cache\PropertyMetadata;
 use Solo\Input\Casters\BuiltInCaster;
-use Solo\Input\Contracts\GeneratorInterface;
 use Solo\Input\Exceptions\FieldValidationException;
 use Solo\Input\FieldSource;
 use Solo\Input\InputBags;
@@ -39,16 +39,11 @@ final class FieldValueResolver
      * @param array{rule: string, params?: list<string>}|null $error
      * @param-out array{rule: string, params?: list<string>}|null $error
      */
-    public function normalize(
-        PropertyMetadata $property,
-        mixed $value,
-        string $className,
-        InputBags $bags,
-        ?array &$error,
-    ): mixed {
+    public function normalize(PropertyMetadata $property, mixed $value, InputBags $bags, ?array &$error): mixed
+    {
         $error = null;
-        /** @var string $normalizer */
         $normalizer = $property->normalizer;
+        assert($normalizer !== null);
         try {
             return $this->processors->normalize(
                 $normalizer,
@@ -56,7 +51,7 @@ final class FieldValueResolver
                 new ProcessContext($property->normalizeConfig, $bags->route, $bags->context),
             );
         } catch (FieldValidationException $e) {
-            $error = $this->fieldFailure($property, $className, $e);
+            $error = $this->fieldFailure($property, $e);
             return null;
         }
     }
@@ -68,52 +63,81 @@ final class FieldValueResolver
      * @param array{rule: string, params?: list<string>}|null $error
      * @param-out array{rule: string, params?: list<string>}|null $error
      */
-    public function decode(
-        PropertyMetadata $property,
-        mixed $value,
-        string $className,
-        InputBags $bags,
-        ?array &$error,
-    ): mixed {
+    public function decode(PropertyMetadata $property, mixed $value, InputBags $bags, ?array &$error): mixed
+    {
         $error = null;
         // A client's "" the type cannot hold is null by now; any other "" —
         // the application's too — is a value.
         if ($value === null) {
-            return $this->nullValue($property, $className, $error);
+            return $this->nullValue($property, $error);
         }
 
-        if ($property->customCasterClass !== null) {
+        $caster = $property->cast->custom;
+        if ($caster !== null) {
             try {
                 $value = $this->processors->cast(
-                    $property->customCasterClass,
+                    $caster,
                     $value,
-                    new ProcessContext($property->casterConfig, $bags->route, $bags->context),
+                    new ProcessContext($property->cast->config, $bags->route, $bags->context),
                 );
             } catch (FieldValidationException $e) {
-                $error = $this->fieldFailure($property, $className, $e);
+                $error = $this->fieldFailure($property, $e);
                 return null;
             }
-            $this->assertResult($property, $value, $className, 'Caster', $property->customCasterClass);
+            $this->assertResult($property, $value, 'Caster', $caster);
             return $value;
         }
         if ($property->appSupplied) {
-            return $this->castTrusted($property, $value, $className);
+            return $this->castTrusted($property, $value);
         }
-        return $property->buildsChildren ? $value : $this->castBuiltIn($value, $property, $error);
+        // Children are built later; their cast has no decoder and keeps the value.
+        return $this->decodeBuiltIn($property->cast, $value, $error);
+    }
+
+    /**
+     * @param array{rule: string, params?: list<string>}|null $error
+     * @param-out array{rule: string, params?: list<string>}|null $error
+     */
+    private function decodeBuiltIn(CastMetadata $cast, mixed $value, ?array &$error): mixed
+    {
+        $caster = $this->builtInCaster;
+        $decoded = match (true) {
+            $cast->builtIn !== null => $caster->cast($cast->builtIn, $value),
+            $cast->enumClass !== null => $caster->castEnum($cast->enumClass, $value),
+            $cast->dateClass !== null => $caster->castDate($cast->dateClass, $cast->dateFormat, $value),
+            $cast->memberGuard !== null => $caster->castToMembers($cast->memberGuard, $value),
+            default => $value,
+        };
+        $error = $decoded === null ? $cast->failure : null;
+
+        return $decoded;
+    }
+
+    /** Constructor defaults are already typed, including nested objects. */
+    public function resolveDefault(PropertyMetadata $property): mixed
+    {
+        $value = $property->defaultValue();
+        if ($property->items !== null) {
+            $this->checkItems($property, $property->items, $value);
+        }
+
+        return $value;
     }
 
     /**
      * Run the property's post-processor on a decoded value and check what it
      * returned.
      */
-    public function postProcess(PropertyMetadata $property, string $handler, mixed $value, ResolvedInput $node): mixed
+    public function postProcess(PropertyMetadata $property, mixed $value, ResolvedInput $node): mixed
     {
+        $handler = $property->postProcessor;
+        assert($handler !== null);
         $value = $this->processors->postProcess(
             $handler,
             $value,
             new ProcessContext($property->postProcessConfig, $node->route, $node->context),
         );
-        $this->assertResult($property, $value, $node->metadata->className, 'PostProcess', $handler);
+        $this->assertResult($property, $value, 'PostProcess', $handler);
 
         return $value;
     }
@@ -121,14 +145,17 @@ final class FieldValueResolver
     /**
      * Run the property's generator; its value is checked like any other the
      * application supplies.
-     *
-     * @param class-string<GeneratorInterface> $generatorClass
      */
-    public function generate(PropertyMetadata $property, string $generatorClass, string $className): mixed
+    public function generate(PropertyMetadata $property): mixed
     {
-        $value = $this->processors->runGenerator($generatorClass, $property->generatorOptions);
+        $generator = $property->generator;
+        assert($generator !== null);
+        $value = $this->processors->runGenerator($generator, $property->generatorOptions);
 
-        return $this->castTrusted($property, $value, $className);
+        if ($value === null && $property->resetsOnNull()) {
+            return $this->resolveDefault($property);
+        }
+        return $this->castTrusted($property, $value);
     }
 
     /**
@@ -138,20 +165,18 @@ final class FieldValueResolver
     private function assertResult(
         PropertyMetadata $property,
         mixed $value,
-        string $className,
         ?string $attribute = null,
         ?string $handler = null,
     ): void {
-        if ($property->resultGuard?->accepts($value) === false) {
+        if ($property->cast->resultGuard?->accepts($value) === false) {
             throw $this->wrongType(
                 $property,
                 $value,
-                $className,
                 $attribute === null ? null : "#[{$attribute}({$handler})] returned",
             );
         }
         if ($property->producedItems !== null) {
-            $this->checkItems($property, $property->producedItems, $value, $className);
+            $this->checkItems($property, $property->producedItems, $value);
         }
     }
 
@@ -163,16 +188,16 @@ final class FieldValueResolver
      * normalizers, before any post-processor or generator runs —
      * a generated one as its generator returns.
      */
-    private function castTrusted(PropertyMetadata $property, mixed $value, string $className): mixed
+    private function castTrusted(PropertyMetadata $property, mixed $value): mixed
     {
         if ($value === null) {
-            return $this->nullValue($property, $className, $error);
+            return $this->nullValue($property, $error);
         }
-        $cast = $this->castBuiltIn($value, $property, $error);
+        $cast = $this->decodeBuiltIn($property->cast, $value, $error);
         if ($error !== null) {
-            throw $this->doesNotFit($property, $className, $error['rule']);
+            throw $this->doesNotFit($property, $error['rule']);
         }
-        $this->assertResult($property, $cast, $className);
+        $this->assertResult($property, $cast);
 
         return $cast;
     }
@@ -187,10 +212,10 @@ final class FieldValueResolver
      */
     public function instantiate(InputMetadata $metadata, array $values): object
     {
-        foreach ($values as $name => $value) {
-            $property = $metadata->properties[$name];
-            if ($property->producedItems !== null) {
-                $this->checkItems($property, $property->producedItems, $value, $metadata->className);
+        foreach ($metadata->producedLists as $property) {
+            if (isset($values[$property->name])) {
+                assert($property->producedItems !== null);
+                $this->checkItems($property, $property->producedItems, $values[$property->name]);
             }
         }
 
@@ -204,13 +229,13 @@ final class FieldValueResolver
      *
      * @return array{rule: string}
      */
-    public function missing(PropertyMetadata $property, string $className): array
+    public function missing(PropertyMetadata $property): array
     {
         if ($property->appSupplied) {
             throw new \UnexpectedValueException(sprintf(
                 "%s is missing, but %s::\$%s has no default.",
                 $this->describeValue($property),
-                $className,
+                $property->inputClass,
                 $property->name,
             ));
         }
@@ -219,58 +244,20 @@ final class FieldValueResolver
     }
 
     /**
-     * Built-in, type-driven and enum casts of a non-null value — the
-     * conversions that can reject client input. A value that cannot be
-     * converted without loss sets `$error` (the metadata's `castFailure`)
-     * instead of becoming `0`, `1`, `null` or an uninitialised property.
-     *
-     * @param array{rule: string, params?: list<string>}|null     $error
-     * @param-out array{rule: string, params?: list<string>}|null $error
-     */
-    private function castBuiltIn(mixed $value, PropertyMetadata $property, ?array &$error): mixed
-    {
-        $error = null;
-
-        // Each reader here has its `blankIsNoValue` arm in MetadataBuilder.
-        $cast = match (true) {
-            $property->enumClass !== null => $this->builtInCaster->castEnum($property->enumClass, $value),
-            $property->dateClass !== null => $this->builtInCaster->castDate(
-                $property->dateClass,
-                $property->dateFormat,
-                $value
-            ),
-            $property->effectiveCastType !== null => $this->builtInCaster->cast($property->effectiveCastType, $value),
-            $property->memberGuard !== null => $this->builtInCaster->castToMembers($property->memberGuard, $value),
-            default => $value,
-        };
-
-        // "" is read like any other value: a client's "" the type cannot
-        // hold was read as null before validation.
-        if ($cast === null) {
-            $error = $property->castFailure;
-        }
-
-        return $cast;
-    }
-
-    /**
-     * What null means for the property: null itself, its default or — where
+     * Null without a pending reset: null itself or — where
      * the application supplies the value — an exception. A client's null
      * otherwise fails `required`.
      *
      * @param array{rule: string, params?: list<string>}|null $error
      * @param-out array{rule: string, params?: list<string>}|null $error
      */
-    private function nullValue(PropertyMetadata $property, string $className, ?array &$error): mixed
+    private function nullValue(PropertyMetadata $property, ?array &$error): mixed
     {
         if ($property->isNullable) {
             return null;
         }
-        if ($property->hasDefault) {
-            return $property->defaultValue;
-        }
         if ($property->appSupplied) {
-            throw $this->emptyValue($property, $className);
+            throw $this->emptyValue($property);
         }
         $error = ['rule' => 'required'];
 
@@ -283,37 +270,33 @@ final class FieldValueResolver
      *
      * @return array{rule: string, params?: list<string>}
      */
-    private function fieldFailure(
-        PropertyMetadata $property,
-        string $className,
-        FieldValidationException $error,
-    ): array {
+    private function fieldFailure(PropertyMetadata $property, FieldValidationException $error): array
+    {
         if ($property->appSupplied) {
-            throw $this->doesNotFit($property, $className, $error->rule, $error);
+            throw $this->doesNotFit($property, $error->rule, $error);
         }
         return $error->error();
     }
 
-    private function emptyValue(PropertyMetadata $property, string $className): \UnexpectedValueException
+    private function emptyValue(PropertyMetadata $property): \UnexpectedValueException
     {
         return new \UnexpectedValueException(sprintf(
             "%s is empty, but %s::\$%s is neither nullable nor has a default.",
             $this->describeValue($property),
-            $className,
+            $property->inputClass,
             $property->name,
         ));
     }
 
     private function doesNotFit(
         PropertyMetadata $property,
-        string $className,
         string $rule,
         ?\Throwable $previous = null,
     ): \UnexpectedValueException {
         return new \UnexpectedValueException(sprintf(
             "%s does not fit %s::\$%s (%s).",
             $this->describeValue($property),
-            $className,
+            $property->inputClass,
             $property->name,
             $rule,
         ), 0, $previous);
@@ -326,18 +309,16 @@ final class FieldValueResolver
     private function wrongType(
         PropertyMetadata $property,
         mixed $value,
-        string $className,
         ?string $subject = null,
-        ?\Throwable $previous = null,
     ): \UnexpectedValueException {
         return new \UnexpectedValueException(sprintf(
             "%s %s, which does not fit %s::\$%s (%s).",
             $subject ?? $this->describeValue($property) . ' is',
             get_debug_type($value),
-            $className,
+            $property->inputClass,
             $property->name,
             (string) $property->type,
-        ), 0, $previous);
+        ));
     }
 
     /**
@@ -360,12 +341,8 @@ final class FieldValueResolver
      *
      * @param class-string $itemClass
      */
-    private function checkItems(
-        PropertyMetadata $property,
-        string $itemClass,
-        mixed $value,
-        string $className,
-    ): void {
+    private function checkItems(PropertyMetadata $property, string $itemClass, mixed $value): void
+    {
         // A nullable list may be null.
         if (is_array($value)) {
             foreach ($value as $key => $item) {
@@ -375,7 +352,7 @@ final class FieldValueResolver
                         $this->describeValue($property),
                         get_debug_type($item),
                         $key,
-                        $className,
+                        $property->inputClass,
                         $property->name,
                         $itemClass,
                     ));

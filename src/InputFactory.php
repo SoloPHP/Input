@@ -7,6 +7,7 @@ namespace Solo\Input;
 use Psr\Container\ContainerInterface;
 use Psr\Http\Message\ServerRequestInterface;
 use Solo\Contracts\Validator\ValidatorInterface;
+use Solo\Input\Cache\InputMetadata;
 use Solo\Input\Cache\PropertyMetadata;
 use Solo\Input\Cache\ReflectionCache;
 use Solo\Input\Exceptions\ValidationException;
@@ -89,7 +90,7 @@ final class InputFactory
         array $route = [],
         array $context = [],
     ): object {
-        return $this->build($className, FieldSource::Body, InputBags::fromRequest($request, $route, $context));
+        return $this->build($className, FieldSource::Body, $request, $route, $context);
     }
 
     /**
@@ -107,7 +108,7 @@ final class InputFactory
         array $route = [],
         array $context = [],
     ): object {
-        return $this->build($className, FieldSource::Query, InputBags::fromRequest($request, $route, $context));
+        return $this->build($className, FieldSource::Query, $request, $route, $context);
     }
 
     /**
@@ -127,7 +128,7 @@ final class InputFactory
         array $route = [],
         array $context = [],
     ): object {
-        return $this->build($className, FieldSource::Body, InputBags::fromArray($data, $route, $context));
+        return $this->build($className, FieldSource::Body, $data, $route, $context);
     }
 
     /**
@@ -156,13 +157,25 @@ final class InputFactory
      *
      * @template T of object
      * @param class-string<T> $className
+     * @param ServerRequestInterface|array<string, mixed> $input
+     * @param array<string, mixed> $route
+     * @param array<string, mixed> $context
      * @return T
      */
-    private function build(string $className, FieldSource $defaultSource, InputBags $bags): object
-    {
-        $resolved = $this->resolve($className, $defaultSource, $bags);
-        if ($resolved->errors !== []) {
-            throw new ValidationException($resolved->errors);
+    private function build(
+        string $className,
+        FieldSource $defaultSource,
+        ServerRequestInterface|array $input,
+        array $route,
+        array $context,
+    ): object {
+        $metadata = $this->cache->get($className);
+        $bags = is_array($input)
+            ? new InputBags($input, $route, $context)
+            : InputBags::fromRequest($input, $metadata, $defaultSource, $route, $context);
+        $resolved = $this->resolve($metadata, $bags);
+        if (is_array($resolved)) {
+            throw new ValidationException($resolved);
         }
 
         /** @var T */
@@ -177,12 +190,11 @@ final class InputFactory
      * A field the input lacks and the constructor has no default for fails
      * `required`, unless the validator already reported it.
      *
-     * @param class-string $className
+     * @return ResolvedInput|ValidationErrors Only a valid subtree can be finalized.
      */
-    private function resolve(string $className, FieldSource $defaultSource, InputBags $bags): ResolvedInput
+    private function resolve(InputMetadata $metadata, InputBags $bags): ResolvedInput|array
     {
-        $metadata = $this->cache->get($className);
-        $validationRules = [];
+        $validationRules = $metadata->validationRules;
         $values = [];
         $errors = [];
         $missing = [];
@@ -193,13 +205,10 @@ final class InputFactory
             }
 
             $present = false;
-            $value = $bags->lookup($property, $defaultSource, $present);
+            $value = $bags->lookup($property, $present);
             if (!$present) {
                 // Its rules go to the validator, but no value: the field stays
                 // absent, and the validator decides whether it may be.
-                if ($property->validationRules !== null) {
-                    $validationRules[$name] = $property->validationRules;
-                }
                 if (!$property->hasDefault) {
                     $missing[$name] = $property;
                 }
@@ -210,23 +219,22 @@ final class InputFactory
                 $value = trim($value);
             }
             if ($property->normalizer !== null) {
-                $value = $this->fieldValues->normalize($property, $value, $className, $bags, $error);
+                $value = $this->fieldValues->normalize($property, $value, $bags, $error);
                 if ($error !== null) {
                     $errors[$name] = [$error];
+                    unset($validationRules[$name]);
                     continue;
                 }
             }
             if ($property->emptyToNull && is_string($value) && trim($value) === '') {
                 $value = null;
             }
-            if ($value === '' && $property->blankIsNoValue) {
+            // The application's "" is a value; only the client's can be none.
+            if ($value === '' && $property->cast->blankIsNoValue && !$property->appSupplied) {
                 $value = null;
             }
 
             $values[$name] = $value;
-            if ($property->validationRules !== null) {
-                $validationRules[$name] = $property->validationRules;
-            }
         }
 
         if ($validationRules !== []) {
@@ -240,10 +248,11 @@ final class InputFactory
 
         foreach ($missing as $name => $property) {
             if (!isset($errors[$name])) {
-                $errors[$name] = [$this->fieldValues->missing($property, $className)];
+                $errors[$name] = [$this->fieldValues->missing($property)];
             }
         }
 
+        $defaults = [];
         $children = [];
         $childErrors = [];
         foreach ($values as $name => $value) {
@@ -251,23 +260,34 @@ final class InputFactory
                 continue;
             }
             $property = $metadata->properties[$name];
-            $values[$name] = $value = $this->fieldValues->decode($property, $value, $className, $bags, $error);
+            // A constructor default may create objects. Keep the key for provided()
+            // and evaluate the expression only after the entire tree succeeds.
+            if ($value === null && $property->resetsOnNull()) {
+                $defaults[] = $property;
+                continue;
+            }
+            $values[$name] = $value = $this->fieldValues->decode($property, $value, $bags, $error);
             if ($error !== null) {
                 $errors[$name] = [$error];
             } elseif ($property->buildsChildren && $value !== null) {
                 $pathErrors = [];
-                $children[$name] = $this->resolveChildren($property, $value, $bags->context, $pathErrors);
+                $retain = $errors === [] && $childErrors === [];
+                $children[$name] = $this->resolveChildren($property, $value, $bags->context, $retain, $pathErrors);
                 if ($pathErrors !== []) {
                     $childErrors[$name] = $pathErrors;
                 }
             }
         }
 
+        if ($errors !== [] || $childErrors !== []) {
+            return ErrorMapper::order($metadata, $errors, $childErrors);
+        }
+
         return new ResolvedInput(
             metadata: $metadata,
             values: $values,
+            defaults: $defaults,
             children: $children,
-            errors: $errors === [] && $childErrors === [] ? [] : ErrorMapper::order($metadata, $errors, $childErrors),
             route: $bags->route,
             context: $bags->context,
         );
@@ -285,16 +305,19 @@ final class InputFactory
             $values[$name] = $metadata->properties[$name]->nested !== null ? $hydrated[0] : $hydrated;
         }
 
-        foreach ($metadata->postProcessed as $name => $handler) {
+        foreach ($resolved->defaults as $property) {
+            $values[$property->name] = $this->fieldValues->resolveDefault($property);
+        }
+
+        foreach ($metadata->postProcessed as $property) {
+            $name = $property->name;
             if (isset($values[$name])) {
-                $property = $metadata->properties[$name];
-                $values[$name] = $this->fieldValues->postProcess($property, $handler, $values[$name], $resolved);
+                $values[$name] = $this->fieldValues->postProcess($property, $values[$name], $resolved);
             }
         }
 
-        foreach ($metadata->generated as $name => $generatorClass) {
-            $property = $metadata->properties[$name];
-            $values[$name] = $this->fieldValues->generate($property, $generatorClass, $metadata->className);
+        foreach ($metadata->generated as $property) {
+            $values[$property->name] = $this->fieldValues->generate($property);
         }
 
         $instance = $this->fieldValues->instantiate($metadata, $values);
@@ -306,83 +329,53 @@ final class InputFactory
     }
 
     /**
-     * Resolve children in input order. Error paths retain the original keys;
-     * finalization only needs a list of the children that could be resolved.
+     * Resolve a single nested object or a list. Keep original keys for errors.
+     * Valid children are collected in order only while the tree can still
+     * succeed: `$retain` says whether it could when the call began, and the
+     * first child error ends it and releases what was collected.
      *
      * @param array<string, mixed> $context
-     * @param ValidationErrors     $errors Receives path-keyed child errors.
+     * @param ValidationErrors $errors
      * @return list<ResolvedInput>
      */
     private function resolveChildren(
         PropertyMetadata $property,
         mixed $value,
         array $context,
+        bool $retain,
         array &$errors,
     ): array {
         $path = $property->sourceKey;
-
-        if ($property->nested !== null) {
-            $child = $this->resolveChild($property->nested, $value, $path, null, $context, $errors);
-            return $child !== null ? [$child] : [];
-        }
-
         if (!is_array($value)) {
             $errors[$path] = [['rule' => 'array']];
             return [];
         }
 
-        /** @var class-string $itemsClass */
-        $itemsClass = $property->items;
+        $class = $property->nested ?? $property->items;
+        assert($class !== null);
+        $metadata = $this->cache->get($class);
+        $single = $property->nested !== null;
         $children = [];
-        foreach ($value as $index => $itemData) {
-            $child = $this->resolveChild($itemsClass, $itemData, $path, $index, $context, $errors);
-            if ($child !== null) {
-                $children[] = $child;
+        foreach ($single ? [$value] : $value as $index => $data) {
+            $child = is_array($data) ? $this->resolve($metadata, new InputBags($data, context: $context)) : null;
+            if ($child instanceof ResolvedInput) {
+                if ($retain) {
+                    $children[] = $child;
+                }
+                continue;
             }
+
+            // Only a list item can be a non-array: a nested object was checked above.
+            $prefix = $single ? $path : "{$path}.{$index}";
+            if ($child === null) {
+                $errors[$prefix][] = ['rule' => 'array'];
+            } else {
+                ErrorMapper::append($errors, $child, $prefix . '.');
+            }
+            $retain = false;
+            $children = [];
         }
 
         return $children;
-    }
-
-    /**
-     * Resolve one nested object — the value must be an array (a JSON object).
-     * Only the outer context is propagated (see `InputBags::forItem()`), and
-     * errors are recorded under the field's `$path`, followed by `$index` for
-     * a list item (`address.city`, `lines.0.qty`). The item path is built
-     * only for an error.
-     *
-     * @param class-string         $class
-     * @param array<string, mixed> $context
-     * @param ValidationErrors     $errors
-     */
-    private function resolveChild(
-        string $class,
-        mixed $data,
-        string $path,
-        int|string|null $index,
-        array $context,
-        array &$errors,
-    ): ?ResolvedInput {
-        if (!is_array($data)) {
-            $errors[self::childPath($path, $index)][] = ['rule' => 'array'];
-            return null;
-        }
-
-        // resolve() keeps errors a validator throws with the ones it returns.
-        $child = $this->resolve($class, FieldSource::Body, InputBags::forItem($data, $context));
-        if ($child->errors !== []) {
-            ErrorMapper::append($errors, $child->errors, self::childPath($path, $index) . '.');
-        }
-
-        return $child;
-    }
-
-    /**
-     * Where a child's errors go: the field's input key, followed by the
-     * item's index in a list.
-     */
-    private static function childPath(string $path, int|string|null $index): string
-    {
-        return $index === null ? $path : "{$path}.{$index}";
     }
 }

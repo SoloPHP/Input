@@ -10,6 +10,7 @@ use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Solo\Input\Attributes\Cast;
 use Solo\Input\Attributes\Caster;
+use Solo\Input\Attributes\DateFormat;
 use Solo\Input\Attributes\EmptyToNull;
 use Solo\Input\Attributes\Generator;
 use Solo\Input\Attributes\Group;
@@ -469,6 +470,38 @@ final class InputFactoryTest extends TestCase
         $this->assertSame('chair', $filter->keyword);
     }
 
+    public function testInvalidDateWithNullByteIsCollectedWithOtherErrors(): void
+    {
+        try {
+            $this->factory->fromArray(DatedInput::class, ['day' => "2026-01\0-02", 'id' => 'bad']);
+            self::fail('Expected validation errors');
+        } catch (ValidationException $e) {
+            self::assertSame([
+                'day' => [['rule' => 'date_format', 'params' => ['Y-m-d']]],
+                'id' => [['rule' => 'integer']],
+            ], $e->getErrors());
+        }
+    }
+
+    public function testQueryOnlyInputSkipsBody(): void
+    {
+        $request = $this->createMock(ServerRequestInterface::class);
+        $request->expects(self::never())->method('getParsedBody');
+        $request->expects(self::once())->method('getQueryParams')->willReturn(['name' => 'Alice']);
+        self::assertSame('Alice', $this->factory->fromQuery(NoAttributeInput::class, $request)->name);
+    }
+
+    public function testQueryCanStillReadExplicitBodyPaths(): void
+    {
+        $request = $this->createMock(ServerRequestInterface::class);
+        $request->expects(self::once())->method('getParsedBody')->willReturn((object) [
+            'customer' => (object) ['id' => '42'],
+        ]);
+        $request->expects(self::once())->method('getQueryParams')->willReturn(['name' => 'Alice']);
+        $dto = $this->factory->fromQuery(MixedSourcesInput::class, $request);
+        self::assertSame(['name' => 'Alice', 'id' => 42], Inputs::toArray($dto));
+    }
+
     // ===== PSR-7 object body =====
 
     public function testObjectBodyIsNormalisedToArray(): void
@@ -476,9 +509,9 @@ final class InputFactoryTest extends TestCase
         // Middleware-decoded JSON (`json_decode($json)` without assoc=true)
         // returns stdClass — body normalisation must convert it to array.
         $body = (object)['name' => 'Alice', 'nested' => (object)['key' => 'value']];
-        $request = $this->createStub(ServerRequestInterface::class);
-        $request->method('getParsedBody')->willReturn($body);
-        $request->method('getQueryParams')->willReturn([]);
+        $request = $this->createMock(ServerRequestInterface::class);
+        $request->expects(self::once())->method('getParsedBody')->willReturn($body);
+        $request->expects(self::never())->method('getQueryParams');
 
         $dto = $this->factory->fromBody(NoAttributeInput::class, $request);
 
@@ -1227,5 +1260,27 @@ final class PassThroughProcessor implements PostProcessorInterface
     public function postProcess(mixed $value, ProcessContext $context): mixed
     {
         return $value;
+    }
+}
+
+#[Input]
+final readonly class DatedInput
+{
+    public function __construct(
+        #[DateFormat('Y-m-d')]
+        public \DateTimeImmutable $day,
+        public int $id,
+    ) {
+    }
+}
+
+#[Input]
+final readonly class MixedSourcesInput
+{
+    public function __construct(
+        public string $name,
+        #[FromBody('customer.id')]
+        public int $id,
+    ) {
     }
 }

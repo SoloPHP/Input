@@ -251,6 +251,19 @@ final class NoValueTest extends TestCase
         self::assertFalse($input->consent, '`accepted` alone does not run');
     }
 
+    public function testClassEmptyToNullAppliesToInputAndContextRequiresExplicitOptIn(): void
+    {
+        $dto = $this->factory->fromArray(
+            ContextInput::class,
+            ['query' => '   '],
+            context: ['tenant' => 1, 'raw' => '   ', 'optional' => '   '],
+        );
+
+        self::assertNull($dto->query);
+        self::assertSame('   ', $dto->raw);
+        self::assertNull($dto->optional);
+    }
+
     public function testAContextNullIsNoValueToo(): void
     {
         $input = $this->factory->fromArray(ContextInput::class, [], context: ['tenant' => 1, 'user' => null]);
@@ -259,6 +272,16 @@ final class NoValueTest extends TestCase
         $this->expectException(\UnexpectedValueException::class);
         $this->expectExceptionMessage("Context value 'tenant' is empty");
         $this->factory->fromArray(ContextInput::class, [], context: ['tenant' => null]);
+    }
+
+    public function testExplicitPresenceRulesOnContextRunBeforeTheMissingValueCheck(): void
+    {
+        foreach ([[], ['tenantId' => null]] as $context) {
+            $this->assertErrors(
+                ['tenantId' => [['rule' => 'required']]],
+                fn() => $this->factory->fromArray(ValidatedContext::class, [], context: $context),
+            );
+        }
     }
 
     public function testFilledKeepsAPartialFieldFromBeingCleared(): void
@@ -558,7 +581,7 @@ final readonly class TermsInput
     }
 }
 
-#[Input]
+#[Input, EmptyToNull]
 final readonly class ContextInput
 {
     public function __construct(
@@ -568,6 +591,11 @@ final readonly class ContextInput
         #[FromContext('user')]
         #[Validate('integer')]
         public ?int $user = null,
+        public ?string $query = null,
+        #[FromContext('raw')]
+        public ?string $raw = null,
+        #[FromContext('optional'), EmptyToNull]
+        public ?string $optional = null,
     ) {
     }
 }
@@ -626,5 +654,16 @@ final class RecordingValidator implements ValidatorInterface
         $this->rules[] = $rules;
 
         return [];
+    }
+}
+
+#[Input]
+final readonly class ValidatedContext
+{
+    public function __construct(
+        #[FromContext('tenantId')]
+        #[Validate('required|integer')]
+        public int $tenant,
+    ) {
     }
 }

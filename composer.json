@@ -1,7 +1,7 @@
 {
   "name": "solophp/input",
   "type": "library",
-  "description": "Typed, validated input DTOs for PHP 8.3+: immutable classes built through their constructor from HTTP input, with attribute-driven validation, casting and processing",
+  "description": "Build typed DTOs from HTTP input in PHP 8.3+ with attribute-based validation and automatic casting based on declared property types.",
   "keywords": ["input", "dto", "request", "validation", "mapping", "immutable", "php", "psr-7", "php8", "strict-types"],
   "license": "MIT",
   "authors": [
@@ -16,9 +16,7 @@
     }
   },
   "autoload-dev": {
-    "psr-4": {
-      "Solo\\Input\\Tests\\": "tests/"
-    }
+    "classmap": ["tests/"]
   },
   "require": {
     "php": "^8.3",
